@@ -26,7 +26,7 @@ Before a commit or a VSIX build, run **`npm run ci`** (compile + lint + test), m
 
 Or run `./scripts/reinstall.sh` from the repo root (same steps).
 
-## 4. Manual testing procedure (tmux panel)
+## 4. Manual testing procedure
 
 1. **F5** to open the Extension Development Host (or install the VSIX into Cursor and reload).
 2. In a normal terminal (outside the editor is fine), **start a named tmux server** so a socket file exists under `/tmp/tmux-<uid>/` (on macOS, `ls /private/tmp/tmux-$(id -u)/` should show a file named `foobar` after this):
@@ -35,10 +35,10 @@ Or run `./scripts/reinstall.sh` from the repo root (same steps).
    tmux -L foobar new-session -d -s testsession
    ```
 
-3. In the host window: bottom panel → **tmux** → **Sessions**.
-4. **Top**: **Server** dropdown — pick **foobar** (and **Default** if a `default` socket exists). **Refresh** re-scans sockets and sessions.
-5. **Left column**: session list — click a session to **watch** it (highlight).  
-6. **Right column**: **Pane** — live text from `tmux capture-pane` (updates on a timer). Nothing opens in the **integrated terminal**, so focus stays on this panel.
+3. In the host window: open the **tmux** view in the **activity bar** (left sidebar).
+4. The tree shows **foobar** as a server group with **testsession** underneath.
+5. Click **testsession** — an integrated terminal opens running `tmux attach-session -t $0 -L foobar`.
+6. You now have a fully interactive tmux session in the integrated terminal. Detach with `Ctrl-b d` or exit the session to close the terminal.
 
 **Sanity check on disk** (optional):
 
@@ -46,11 +46,11 @@ Or run `./scripts/reinstall.sh` from the repo root (same steps).
 ls /private/tmp/tmux-$(id -u)/
 ```
 
-You should see socket entries such as `default` and/or `foobar` matching what appears in the dropdown.
-
-**If `list-sessions` errors with `no server running on …/foobar`:** the path is still the right autodiscovery path; it usually means no live server on that socket. Create one with step 2 again (or kill stray sessions and recreate).
+You should see socket entries such as `default` and/or `foobar` matching what appears in the tree.
 
 ## 5. Where things live in code
 
 - **Discovery**: [`src/discovery.ts`](src/discovery.ts) — `tmuxSocketDirectory()` uses `$TMUX_TMPDIR` or `/tmp`, then `tmux-<uid>/`, same layout as tmux.
-- **UI**: [`src/sessionsWebview.ts`](src/sessionsWebview.ts) — webview dropdown + refresh.
+- **Tree view**: [`src/treeDataProvider.ts`](src/treeDataProvider.ts) — `TreeDataProvider` with server groups and session items.
+- **Terminal management**: [`src/terminalManager.ts`](src/terminalManager.ts) — tracks open terminals, creates/focuses them on session click.
+- **Entry point**: [`src/extension.ts`](src/extension.ts) — registers tree view, commands, poll timer.

@@ -1,15 +1,15 @@
 {
   "name": "tmux-agents",
   "displayName": "tmux",
-  "description": "Tmux panel: pick server and session; live pane text in the panel (capture-pane), no integrated terminal",
-  "version": "0.0.1",
+  "description": "Sidebar tree of tmux servers/sessions; click a session to open an integrated terminal attached to it",
+  "version": "0.0.2",
   "publisher": "local",
   "engines": {
     "vscode": "^1.85.0"
   },
   "categories": ["Other"],
   "main": "./out/extension.js",
-  "activationEvents": ["onView:tmuxAgents.sessions"],
+  "activationEvents": [],
   "contributes": {
     "configuration": {
       "title": "tmux",
@@ -22,31 +22,40 @@
         "tmux.agents.pollIntervalMs": {
           "type": "number",
           "default": 1000,
-          "description": "How often to refresh servers/sessions list while the tmux panel is visible (replaces manual refresh)"
-        },
-        "tmux.agents.captureIntervalMs": {
-          "type": "number",
-          "default": 400,
-          "description": "How often to refresh pane text (capture-pane) while a session is selected"
+          "description": "How often to refresh the server/session tree (ms)"
         }
       }
     },
     "viewsContainers": {
-      "panel": [
+      "activitybar": [
         {
-          "id": "tmuxAgents",
+          "id": "tmuxSessions",
           "title": "tmux",
           "icon": "$(terminal)"
         }
       ]
     },
     "views": {
-      "tmuxAgents": [
+      "tmuxSessions": [
         {
-          "id": "tmuxAgents.sessions",
-          "name": "Sessions",
-          "type": "webview",
-          "contextualTitle": "tmux sessions"
+          "id": "tmuxSessions.tree",
+          "name": "Sessions"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "tmux.refresh",
+        "title": "Refresh tmux sessions",
+        "icon": "$(refresh)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "tmux.refresh",
+          "when": "view == tmuxSessions.tree",
+          "group": "navigation"
         }
       ]
     }

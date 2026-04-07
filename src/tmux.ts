@@ -60,23 +60,3 @@ export async function listSessions(
   });
   return parseListSessionsStdout(stdout);
 }
-
-/** Read-only pane buffer for display in the webview (no PTY / no integrated terminal). */
-export async function capturePane(
-  tmuxPath: string,
-  server: ServerConfig,
-  sessionId: string
-): Promise<string> {
-  const args = [
-    ...socketPrefixArgs(server),
-    "capture-pane",
-    "-p",
-    "-e",
-    "-t",
-    attachSessionTarget(sessionId),
-  ];
-  const { stdout } = await execFileAsync(tmuxPath, args, {
-    maxBuffer: 10 * 1024 * 1024,
-  });
-  return stdout;
-}
