@@ -1,0 +1,84 @@
+{
+  "name": "tmux-agents",
+  "displayName": "tmux",
+  "description": "Tmux panel: pick server and session; live pane text in the panel (capture-pane), no integrated terminal",
+  "version": "0.0.1",
+  "publisher": "local",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": ["Other"],
+  "main": "./out/extension.js",
+  "activationEvents": ["onView:tmuxAgents.sessions"],
+  "contributes": {
+    "configuration": {
+      "title": "tmux",
+      "properties": {
+        "tmux.agents.tmuxPath": {
+          "type": "string",
+          "default": "tmux",
+          "description": "tmux binary path"
+        },
+        "tmux.agents.captureIntervalMs": {
+          "type": "number",
+          "default": 400,
+          "description": "How often to refresh pane text (capture-pane) while a session is selected"
+        }
+      }
+    },
+    "viewsContainers": {
+      "panel": [
+        {
+          "id": "tmuxAgents",
+          "title": "tmux",
+          "icon": "$(terminal)"
+        }
+      ]
+    },
+    "views": {
+      "tmuxAgents": [
+        {
+          "id": "tmuxAgents.sessions",
+          "name": "Sessions",
+          "type": "webview",
+          "contextualTitle": "tmux sessions"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "tmuxAgents.refresh",
+        "title": "Refresh sessions",
+        "icon": "$(refresh)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "tmuxAgents.refresh",
+          "when": "view == tmuxAgents.sessions",
+          "group": "navigation@1"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "pack": "vsce package -o package.vsix --allow-missing-repository",
+    "lint": "eslint src",
+    "test": "vitest run",
+    "ci": "npm run compile && npm run lint && npm run test"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.16.0",
+    "@types/node": "^20.10.0",
+    "@types/vscode": "^1.85.0",
+    "@vscode/vsce": "^2.22.0",
+    "eslint": "^9.16.0",
+    "typescript": "^5.3.0",
+    "typescript-eslint": "^8.18.0",
+    "vitest": "^2.1.8"
+  }
+}
