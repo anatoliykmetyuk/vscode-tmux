@@ -14,11 +14,6 @@ export function activate(context: vscode.ExtensionContext): void {
     })
   );
   context.subscriptions.push(
-    vscode.commands.registerCommand("tmuxAgents.refresh", () =>
-      provider.refreshSessions()
-    )
-  );
-  context.subscriptions.push(
     new vscode.Disposable(() => provider.dispose())
   );
 }

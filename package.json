@@ -19,6 +19,11 @@
           "default": "tmux",
           "description": "tmux binary path"
         },
+        "tmux.agents.pollIntervalMs": {
+          "type": "number",
+          "default": 1000,
+          "description": "How often to refresh servers/sessions list while the tmux panel is visible (replaces manual refresh)"
+        },
         "tmux.agents.captureIntervalMs": {
           "type": "number",
           "default": 400,
@@ -42,22 +47,6 @@
           "name": "Sessions",
           "type": "webview",
           "contextualTitle": "tmux sessions"
-        }
-      ]
-    },
-    "commands": [
-      {
-        "command": "tmuxAgents.refresh",
-        "title": "Refresh sessions",
-        "icon": "$(refresh)"
-      }
-    ],
-    "menus": {
-      "view/title": [
-        {
-          "command": "tmuxAgents.refresh",
-          "when": "view == tmuxAgents.sessions",
-          "group": "navigation@1"
         }
       ]
     }

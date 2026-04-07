@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 import { discoverServers } from "./discovery";
+import { serversForDropdown } from "./serverSelector";
 import {
   capturePane,
   listSessions,
@@ -41,8 +42,7 @@ function getHtml(webview: vscode.Webview, nonce: string): string {
     h3 { margin: 0 0 6px 0; font-size: 0.95em; font-weight: 600; opacity: 0.95; }
     #top { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--vscode-panel-border); }
     #top label { margin: 0; font-weight: 500; }
-    #server { flex: 1 1 160px; min-width: 120px; padding: 4px 8px; background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground); border: 1px solid var(--vscode-dropdown-border); }
-    #refresh { padding: 4px 12px; cursor: pointer; }
+    #server { flex: 1 1 200px; min-width: 140px; padding: 4px 8px; background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground); border: 1px solid var(--vscode-dropdown-border); }
     #split { flex: 1 1 auto; display: flex; gap: 10px; min-height: 0; }
     #col-left, #col-right { flex: 1 1 50%; min-width: 0; display: flex; flex-direction: column; border: 1px solid var(--vscode-panel-border); border-radius: 4px; padding: 8px; overflow: hidden; }
     #col-left { min-height: 120px; }
@@ -61,7 +61,6 @@ function getHtml(webview: vscode.Webview, nonce: string): string {
     <select id="server" aria-label="Tmux server">
       <option value="">Pick a server…</option>
     </select>
-    <button type="button" id="refresh">Refresh</button>
   </div>
   <div id="split">
     <div id="col-left">
@@ -83,6 +82,42 @@ function getHtml(webview: vscode.Webview, nonce: string): string {
     const paneEl = document.getElementById('pane-output');
     const errEl = document.getElementById('err');
 
+    /**
+     * Tail-follow: true only while the user has not scrolled away from the bottom.
+     * Updated from the scroll event (not from geometry before assign — that breaks with textContent updates).
+     */
+    var stickToBottom = true;
+    var panePinThresholdPx = 4;
+
+    paneEl.addEventListener(
+      'scroll',
+      function () {
+        var d = paneEl.scrollHeight - paneEl.scrollTop - paneEl.clientHeight;
+        stickToBottom = d <= panePinThresholdPx;
+      },
+      { passive: true }
+    );
+
+    /**
+     * If following the tail: scroll to bottom once when content updates.
+     * If the user scrolled up: do not auto-scroll; keep the same offset from the bottom of the buffer.
+     */
+    function setPaneText(text, forceScroll) {
+      var shouldStick = forceScroll === true || stickToBottom;
+      var el = paneEl;
+      var distFromBottom = 0;
+      if (!shouldStick && el.scrollHeight > el.clientHeight) {
+        distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+      }
+      el.textContent = text != null ? text : '';
+      if (shouldStick) {
+        el.scrollTop = el.scrollHeight;
+        stickToBottom = true;
+      } else if (el.scrollHeight > el.clientHeight) {
+        el.scrollTop = Math.max(0, el.scrollHeight - el.clientHeight - distFromBottom);
+      }
+    }
+
     function clearErr() { errEl.textContent = ''; }
 
     function attachTarget(sessionId) {
@@ -98,7 +133,7 @@ function getHtml(webview: vscode.Webview, nonce: string): string {
     function setMeta(serverLabel, row) {
       if (!row) {
         metaEl.textContent = 'Pick a server, then a session. Output stays in this panel (no Terminal tab).';
-        paneEl.textContent = '';
+        setPaneText('', true);
         return;
       }
       metaEl.innerHTML = '<strong>' + escapeHtml(row.sessionName) + '</strong> · server <code>' + escapeHtml(serverLabel) + '</code> · target <code>' + escapeHtml(attachTarget(row.sessionId)) + '</code>';
@@ -109,46 +144,64 @@ function getHtml(webview: vscode.Webview, nonce: string): string {
       return o ? o.textContent : '';
     }
 
+    var selectedSessionKey = '';
+    function sessionKey(row) {
+      return serverEl.value + ':' + row.sessionId;
+    }
+
+    /** Avoid rebuilding &lt;select&gt; when poll sends same server list + selection (prevents picker flicker). */
+    var lastServerPickerKey = '';
+
     window.addEventListener('message', (event) => {
       const msg = event.data;
       if (msg.type === 'init') {
         clearErr();
-        while (serverEl.options.length > 1) serverEl.remove(1);
-        for (const s of msg.servers) {
-          const opt = document.createElement('option');
-          opt.value = s.id;
-          opt.textContent = s.label;
-          serverEl.appendChild(opt);
+        var pickerKey = JSON.stringify(msg.servers || []) + '|' + (msg.selectedServerId || '');
+        if (pickerKey !== lastServerPickerKey) {
+          lastServerPickerKey = pickerKey;
+          while (serverEl.options.length > 1) serverEl.remove(1);
+          for (const s of msg.servers) {
+            const opt = document.createElement('option');
+            opt.value = s.id;
+            opt.textContent = s.label;
+            serverEl.appendChild(opt);
+          }
+          serverEl.value = msg.selectedServerId || '';
+        } else {
+          serverEl.value = msg.selectedServerId || '';
         }
-        serverEl.value = msg.selectedServerId || '';
-        renderSessions(msg.sessions || []);
-        setMeta(selectedServerLabel(), null);
-      }
-      if (msg.type === 'sessions') {
-        clearErr();
-        document.querySelectorAll('#sessions li').forEach(function(el) { el.classList.remove('selected'); });
-        setMeta(selectedServerLabel(), null);
-        renderSessions(msg.sessions || []);
+        var hadSelection = renderSessions(msg.sessions || []);
+        if (!hadSelection) {
+          setMeta(selectedServerLabel(), null);
+        }
       }
       if (msg.type === 'pane') {
-        paneEl.textContent = msg.text != null ? msg.text : '';
+        setPaneText(msg.text, false);
       }
       if (msg.type === 'paneError') {
-        paneEl.textContent = 'Error: ' + (msg.message || '');
+        setPaneText('Error: ' + (msg.message || ''), true);
       }
       if (msg.type === 'error') {
         errEl.textContent = msg.message || String(msg);
       }
     });
 
+    /** @returns {boolean} true if a session row stayed selected (meta already set). */
     function renderSessions(rows) {
       sessionsEl.innerHTML = '';
+      var matched = false;
       for (const row of rows) {
         const li = document.createElement('li');
         li.textContent = row.sessionName + ' (' + attachTarget(row.sessionId) + ')';
+        if (selectedSessionKey && selectedSessionKey === sessionKey(row)) {
+          li.classList.add('selected');
+          setMeta(selectedServerLabel(), row);
+          matched = true;
+        }
         li.addEventListener('click', () => {
           document.querySelectorAll('#sessions li').forEach(function(el) { el.classList.remove('selected'); });
           li.classList.add('selected');
+          selectedSessionKey = sessionKey(row);
           setMeta(selectedServerLabel(), row);
           vscode.postMessage({
             type: 'watchSession',
@@ -159,17 +212,15 @@ function getHtml(webview: vscode.Webview, nonce: string): string {
         });
         sessionsEl.appendChild(li);
       }
+      return matched;
     }
 
     serverEl.addEventListener('change', () => {
       clearErr();
+      selectedSessionKey = '';
       document.querySelectorAll('#sessions li').forEach(function(el) { el.classList.remove('selected'); });
       setMeta(selectedServerLabel(), null);
       vscode.postMessage({ type: 'serverChange', serverId: serverEl.value });
-    });
-    document.getElementById('refresh').addEventListener('click', () => {
-      clearErr();
-      vscode.postMessage({ type: 'refresh' });
     });
     vscode.postMessage({ type: 'ready' });
   </script>
@@ -180,10 +231,15 @@ function getHtml(webview: vscode.Webview, nonce: string): string {
 export class SessionsWebviewProvider implements vscode.WebviewViewProvider {
   private view: vscode.WebviewView | undefined;
   private paneTimer: ReturnType<typeof setInterval> | undefined;
+  private dataPollTimer: ReturnType<typeof setInterval> | undefined;
+  private statePushInFlight = false;
+  /** When true, run another push after the current one (poll vs serverChange race). */
+  private pendingPushState = false;
 
   constructor(private readonly context: vscode.ExtensionContext) {}
 
   dispose(): void {
+    this.stopDataPolling();
     this.clearPanePoll();
   }
 
@@ -194,6 +250,32 @@ export class SessionsWebviewProvider implements vscode.WebviewViewProvider {
     }
   }
 
+  private stopDataPolling(): void {
+    if (this.dataPollTimer !== undefined) {
+      clearInterval(this.dataPollTimer);
+      this.dataPollTimer = undefined;
+    }
+  }
+
+  private startDataPolling(): void {
+    this.stopDataPolling();
+    if (!this.view?.visible) {
+      return;
+    }
+    const cfg = vscode.workspace.getConfiguration("tmux.agents");
+    const ms = cfg.get<number>("pollIntervalMs") ?? 1000;
+    this.dataPollTimer = setInterval(() => {
+      void this.pollRefresh();
+    }, Math.max(200, ms));
+  }
+
+  private async pollRefresh(): Promise<void> {
+    if (!this.view?.visible) {
+      return;
+    }
+    await this.pushStateToWebview();
+  }
+
   resolveWebviewView(webviewView: vscode.WebviewView): void {
     this.view = webviewView;
     webviewView.webview.options = { enableScripts: true };
@@ -201,30 +283,37 @@ export class SessionsWebviewProvider implements vscode.WebviewViewProvider {
     webviewView.webview.html = getHtml(webviewView.webview, nonce);
 
     webviewView.onDidDispose(() => {
+      this.stopDataPolling();
       this.clearPanePoll();
       this.view = undefined;
+    });
+
+    webviewView.onDidChangeVisibility(() => {
+      if (webviewView.visible) {
+        void this.pushStateToWebview();
+        this.startDataPolling();
+      } else {
+        this.stopDataPolling();
+      }
     });
 
     webviewView.webview.onDidReceiveMessage(async (msg) => {
       if (msg.type === "ready") {
         await this.sendInit();
+        if (webviewView.visible) {
+          this.startDataPolling();
+        }
         return;
       }
       if (msg.type === "serverChange") {
         this.clearPanePoll();
         this.view?.webview.postMessage({ type: "pane", text: "" });
         const id = typeof msg.serverId === "string" ? msg.serverId : "";
-        if (id === "") {
-          await this.context.workspaceState.update(ACTIVE_SERVER_KEY, "");
-          this.postSessions([]);
-          return;
-        }
         await this.context.workspaceState.update(ACTIVE_SERVER_KEY, id);
-        await this.loadAndPostSessions();
-        return;
-      }
-      if (msg.type === "refresh") {
         await this.sendInit();
+        if (this.view?.visible) {
+          this.startDataPolling();
+        }
         return;
       }
       if (msg.type === "watchSession") {
@@ -238,12 +327,11 @@ export class SessionsWebviewProvider implements vscode.WebviewViewProvider {
     });
   }
 
-  async refreshSessions(): Promise<void> {
-    await this.sendInit();
-  }
-
   async reloadFromSettings(): Promise<void> {
     await this.sendInit();
+    if (this.view?.visible) {
+      this.startDataPolling();
+    }
   }
 
   private startPaneWatch(server: ServerConfig, sessionId: string): void {
@@ -271,49 +359,64 @@ export class SessionsWebviewProvider implements vscode.WebviewViewProvider {
   private async sendInit(): Promise<void> {
     this.clearPanePoll();
     this.view?.webview.postMessage({ type: "pane", text: "" });
-
-    const servers = serversDiscovered();
-    let selectedServerId =
-      this.context.workspaceState.get<string>(ACTIVE_SERVER_KEY) ?? "";
-    if (selectedServerId && !servers.some((s) => s.id === selectedServerId)) {
-      await this.context.workspaceState.update(ACTIVE_SERVER_KEY, "");
-      selectedServerId = "";
-    }
-    let sessions: SessionRow[] = [];
-    if (selectedServerId) {
-      const server = servers.find((s) => s.id === selectedServerId);
-      if (server) {
-        sessions = await this.fetchSessions(server);
-      }
-    }
-    this.view?.webview.postMessage({
-      type: "init",
-      servers,
-      selectedServerId,
-      sessions,
-    });
+    await this.pushStateToWebview();
   }
 
-  private postSessions(sessions: SessionRow[]): void {
-    this.view?.webview.postMessage({ type: "sessions", sessions });
-  }
-
-  private async loadAndPostSessions(): Promise<void> {
-    this.clearPanePoll();
-    this.view?.webview.postMessage({ type: "pane", text: "" });
-
-    const id = this.context.workspaceState.get<string>(ACTIVE_SERVER_KEY);
-    if (!id) {
-      this.postSessions([]);
+  private async pushStateToWebview(): Promise<void> {
+    if (!this.view) {
       return;
     }
-    const server = serversDiscovered().find((s) => s.id === id);
-    if (!server) {
-      this.postSessions([]);
+    if (this.statePushInFlight) {
+      this.pendingPushState = true;
       return;
     }
-    const sessions = await this.fetchSessions(server);
-    this.postSessions(sessions);
+    this.statePushInFlight = true;
+    try {
+      do {
+        this.pendingPushState = false;
+        const discovered = serversDiscovered();
+        let selectedServerId =
+          this.context.workspaceState.get<string>(ACTIVE_SERVER_KEY) ?? "";
+        if (
+          selectedServerId &&
+          !discovered.some((s) => s.id === selectedServerId)
+        ) {
+          await this.context.workspaceState.update(ACTIVE_SERVER_KEY, "");
+          selectedServerId = "";
+        }
+
+        const cfg = vscode.workspace.getConfiguration("tmux.agents");
+        const tmuxPath = cfg.get<string>("tmuxPath") || "tmux";
+        const servers = await serversForDropdown(
+          tmuxPath,
+          discovered,
+          selectedServerId
+        );
+
+        let sessions: SessionRow[] = [];
+        if (selectedServerId) {
+          const server = discovered.find((s) => s.id === selectedServerId);
+          if (server) {
+            sessions = await this.fetchSessions(server);
+          }
+        }
+        // User may have changed server while we awaited; don't post stale UI.
+        const selectedAfterAwait =
+          this.context.workspaceState.get<string>(ACTIVE_SERVER_KEY) ?? "";
+        if (selectedAfterAwait !== selectedServerId) {
+          this.pendingPushState = true;
+          continue;
+        }
+        this.view!.webview.postMessage({
+          type: "init",
+          servers,
+          selectedServerId,
+          sessions,
+        });
+      } while (this.pendingPushState);
+    } finally {
+      this.statePushInFlight = false;
+    }
   }
 
   private async fetchSessions(server: ServerConfig): Promise<SessionRow[]> {

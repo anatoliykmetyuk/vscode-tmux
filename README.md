@@ -13,7 +13,7 @@ VS Code / Cursor extension: bottom **tmux** panel — **top** = server picker (s
 - **`tmux.agents.tmuxPath`** — path to the `tmux` binary (default `tmux`).
 - **`tmux.agents.captureIntervalMs`** — refresh interval for pane text while a session is selected (default `400`).
 
-Servers are **auto-discovered** from the tmux socket directory (same layout tmux uses for `-L` names).
+Servers are **auto-discovered** from the tmux socket directory (same layout tmux uses for `-L` names). The **server dropdown lists only servers that have at least one session**, plus the **currently selected** server if it is empty (so it does not vanish until you pick another server).
 
 ## Build
 
